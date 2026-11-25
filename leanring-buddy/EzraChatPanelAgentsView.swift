@@ -7,14 +7,13 @@
 //  1. a field to give the agents work ("add a word count to textkit"), and what Ezra said back;
 //  2. what waits for Sam (a HOLD), each with approve and reject;
 //  3. the live steps, newest first, in plain words;
-//  4. the recent tasks, each with its state, its cost and "open in browser" (the web UI's page).
+//  4. the recent tasks, each with its state and cost; a click opens the task in the Ezra window.
 //  When Ezra is off, only one line shows: how to start it.
 //
 //  Every colour and size is a `DS` token; the buttons use the panel's own text button style (hover
 //  and the pointing hand).
 //
 
-import AppKit
 import SwiftUI
 
 struct EzraChatPanelAgentsContentView: View {
@@ -144,32 +143,26 @@ struct EzraChatPanelAgentsContentView: View {
 
     // MARK: - Recent tasks
 
+    /// One quiet way into the Ezra window: the "open ezra" link by the title, or a click on a task,
+    /// which opens that task's page. No other buttons, so the tab stays uncluttered.
     private var tasksSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionTitle(EzraAgentsTabText.tasksSectionTitle.uppercased())
-            ForEach(agentsMonitor.recentTasks) { task in
-                HStack(alignment: .center, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(task.title)
-                            .font(.system(size: DS.ChatPanel.messageFontSizeInPoints, weight: .medium))
-                            .foregroundColor(DS.Colors.chatPanelPrimaryText)
-                            .lineLimit(1)
-                        Text(EzraAgentsTaskWords.statusWords(for: task, isRunning: agentsMonitor.isTaskRunning(task.taskId))
-                             + " · " + EzraAgentsTaskWords.costWords(task.spendUSD))
-                            .font(.system(size: DS.ChatPanel.footnoteFontSizeInPoints))
-                            .foregroundColor(DS.Colors.chatPanelSecondaryText)
-                    }
-                    Spacer(minLength: 0)
-                    if let browserURL = agentsMonitor.browserURL(forTaskId: task.taskId) {
-                        Button(action: { NSWorkspace.shared.open(browserURL) }) {
-                            Label(EzraAgentsTabText.openInBrowserText, systemImage: "arrow.up.right.square")
-                                .labelStyle(.titleAndIcon)
-                        }
-                        .buttonStyle(EzraChatTextButtonStyle())
-                        .accessibilityLabel("open \(task.title) in the browser")
-                    }
+            HStack(alignment: .center) {
+                sectionTitle(EzraAgentsTabText.tasksSectionTitle.uppercased())
+                Spacer(minLength: 0)
+                Button(action: { EzraWebWindowController.shared.open(route: "home") }) {
+                    Label(EzraAgentsTabText.openEzraWindowText, systemImage: "macwindow")
+                        .labelStyle(.titleAndIcon)
                 }
-                .padding(.horizontal, DS.ChatPanel.memoryRowHorizontalPaddingInPoints)
+                .buttonStyle(EzraChatTextButtonStyle())
+                .accessibilityLabel("open the ezra window")
+            }
+            ForEach(agentsMonitor.recentTasks) { task in
+                EzraAgentsTaskRow(
+                    task: task,
+                    detailText: EzraAgentsTaskWords.statusWords(for: task, isRunning: agentsMonitor.isTaskRunning(task.taskId))
+                        + " · " + EzraAgentsTaskWords.costWords(task.spendUSD)
+                )
             }
         }
     }
@@ -190,5 +183,40 @@ struct EzraChatPanelAgentsContentView: View {
             .foregroundColor(DS.Colors.chatPanelSecondaryText)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, DS.ChatPanel.memoryRowHorizontalPaddingInPoints)
+    }
+}
+
+/// A task in the agents tab. The whole row opens the task's page in the Ezra window; it lights up on
+/// hover and shows the pointing hand, so it reads as clickable without an extra button.
+private struct EzraAgentsTaskRow: View {
+    let task: EzraAgentsTaskSummary
+    let detailText: String
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: { EzraWebWindowController.shared.open(route: "task/\(task.taskId)") }) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(task.title)
+                    .font(.system(size: DS.ChatPanel.messageFontSizeInPoints, weight: .medium))
+                    .foregroundColor(DS.Colors.chatPanelPrimaryText)
+                    .lineLimit(1)
+                Text(detailText)
+                    .font(.system(size: DS.ChatPanel.footnoteFontSizeInPoints))
+                    .foregroundColor(DS.Colors.chatPanelSecondaryText)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, DS.ChatPanel.memoryRowHorizontalPaddingInPoints)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: DS.ChatPanel.inputCornerRadiusInPoints, style: .continuous)
+                    .fill(isHovered ? DS.Colors.chatPanelRowHoverBackground : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .pointerCursor()
+        .accessibilityLabel("open \(task.title) in the ezra window")
     }
 }

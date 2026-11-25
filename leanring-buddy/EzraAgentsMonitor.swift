@@ -135,11 +135,6 @@ final class EzraAgentsMonitor: ObservableObject {
         status?.runningTaskIds.contains(taskId) ?? false
     }
 
-    /// The web UI's page for a task, for "open in browser".
-    func browserURL(forTaskId taskId: String) -> URL? {
-        URL(string: "\(EzraAgentsAddress.defaultBaseURL.absoluteString)/#/task/\(taskId)")
-    }
-
     // MARK: - Keeping current
 
     private func refreshStatus() async {

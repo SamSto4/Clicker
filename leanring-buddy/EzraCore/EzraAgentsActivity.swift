@@ -160,7 +160,7 @@ nonisolated enum EzraAgentsTabText {
     static let tasksSectionTitle = "recent tasks"
     static let nothingWaitingText = "nothing is waiting for you."
     static let noStepsYetText = "no steps yet. when an agent starts, each step shows here."
-    static let openInBrowserText = "open in browser"
+    static let openEzraWindowText = "open ezra"
 }
 
 // MARK: - Stage 4: the spoken route to the agents
