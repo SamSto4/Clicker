@@ -81,7 +81,8 @@ nonisolated struct EzraStatusPillContent: Equatable {
         isMicrophoneStartingUp: Bool,
         isSpeechAudioPlaying: Bool,
         turnFailureNoticeText: String? = nil,
-        actionNoticeText: String? = nil
+        actionNoticeText: String? = nil,
+        agentsActivity: EzraStatusPillAgentsActivity? = nil
     ) -> EzraStatusPillContent? {
         switch dictationActivity {
         case .listening:
@@ -122,6 +123,11 @@ nonisolated struct EzraStatusPillContent: Equatable {
         }
         if voiceActivity == .responding || isSpeechAudioPlaying {
             return EzraStatusPillContent(word: speakingWord, indicator: .speakingWave, accent: .asking)
+        }
+        // Ezra's agents (the merge with the Python Ezra) come last: they work for minutes in the
+        // background, so anything Sam is doing right now always wins the pill.
+        if let agentsActivity {
+            return EzraStatusPillContent(word: agentsActivity.word, indicator: agentsActivity.isWorking ? .thinkingDots : .none, accent: .asking)
         }
         return nil
     }

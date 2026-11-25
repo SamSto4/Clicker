@@ -295,7 +295,7 @@ struct EzraChatPanelView: View {
             }
         case .readOnlyChat(let chatID):
             readOnlyChatHeader(chatID: chatID)
-        case .memory, .context, .usage, .settings:
+        case .agents, .memory, .context, .usage, .settings:
             EmptyView()
         }
     }
@@ -455,6 +455,8 @@ struct EzraChatPanelView: View {
             transcriptArea
         case .chatList:
             chatListArea
+        case .agents:
+            tabScrollArea { EzraChatPanelAgentsContentView(agentsMonitor: viewModel.agentsMonitor) }
         case .memory:
             tabScrollArea { EzraChatPanelMemoryContentView(viewModel: viewModel) }
         case .context:

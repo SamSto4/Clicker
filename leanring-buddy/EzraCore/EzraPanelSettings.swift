@@ -12,6 +12,8 @@ import Foundation
 /// user's standing context) between memory and usage.
 nonisolated enum EzraChatPanelTab: String, CaseIterable, Equatable, Sendable {
     case chat
+    /// Ezra's agents (the merge with the Python Ezra): live steps, approvals, recent tasks.
+    case agents
     case chats
     case memory
     case context
@@ -27,6 +29,7 @@ nonisolated enum EzraChatPanelTab: String, CaseIterable, Equatable, Sendable {
     var symbolName: String {
         switch self {
         case .chat: return "bubble.left"
+        case .agents: return "person.3"
         case .chats: return "clock.arrow.circlepath"
         case .memory: return "brain"
         case .context: return "doc.text"

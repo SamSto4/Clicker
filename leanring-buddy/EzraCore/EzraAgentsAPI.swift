@@ -58,8 +58,23 @@ nonisolated struct EzraAgentsRequest: Equatable, Sendable {
         EzraAgentsRequest(method: .get, path: "/api/tasks", queryItems: [URLQueryItem(name: "limit", value: String(limit))], jsonBody: nil)
     }
 
-    static func ask(requestText: String) -> EzraAgentsRequest {
-        EzraAgentsRequest(method: .post, path: "/api/ask", queryItems: [], jsonBody: encodedJSONObject(["request": requestText]))
+    /// `screenshot` is sent only when Sam asked about what is on his screen (stage 7); Ezra keeps
+    /// only its hash, never the picture.
+    static func ask(requestText: String, screenshot: EzraAgentsScreenshot? = nil) -> EzraAgentsRequest {
+        var body: [String: Any] = ["request": requestText]
+        if let screenshot {
+            body["image_base64"] = screenshot.imageData.base64EncodedString()
+            body["image_media_type"] = screenshot.mediaType
+        }
+        return EzraAgentsRequest(method: .post, path: "/api/ask", queryItems: [], jsonBody: encodedJSONObject(body))
+    }
+
+    /// Ezra's lessons that fit what Sam just said (stage 6): the only learned memory now.
+    static func lessonContext(queryText: String, limit: Int) -> EzraAgentsRequest {
+        EzraAgentsRequest(method: .get, path: "/api/lessons/context", queryItems: [
+            URLQueryItem(name: "q", value: String(queryText.prefix(500))),
+            URLQueryItem(name: "limit", value: String(min(max(limit, 1), 10))),
+        ], jsonBody: nil)
     }
 
     static func runTask(taskId: String) -> EzraAgentsRequest {
@@ -96,6 +111,21 @@ nonisolated struct EzraAgentsRequest: Equatable, Sendable {
 }
 
 // MARK: - Answers
+
+/// One screenshot for Ezra's intake. Ezra takes JPEG or PNG up to 5 MB.
+nonisolated struct EzraAgentsScreenshot: Equatable, Sendable {
+    static let maximumByteCount = 5 * 1024 * 1024
+
+    let imageData: Data
+    let mediaType: String
+
+    /// nil for an empty or too large picture: the request then goes without one.
+    init?(jpegData: Data) {
+        guard !jpegData.isEmpty, jpegData.count <= Self.maximumByteCount else { return nil }
+        self.imageData = jpegData
+        self.mediaType = "image/jpeg"
+    }
+}
 
 /// `/api/status`: the numbers the notch needs to show whether the agents are busy or waiting.
 nonisolated struct EzraAgentsStatus: Equatable, Sendable {
@@ -169,6 +199,16 @@ nonisolated struct EzraAgentsEvent: Equatable, Sendable, Identifiable {
     var id: Int { eventId }
 }
 
+/// Why an action (ask, run, approve) did not go through, in words the app can show or speak.
+nonisolated enum EzraAgentsActionFailure: Error, Equatable, Sendable {
+    /// Ezra's server is not running on this Mac (or the base URL is not on this Mac).
+    case agentsAreOff
+    /// Ezra answered with an error. The text is Ezra's own `detail` when it gave one.
+    case ezraRefused(statusCode: Int, detail: String?)
+    /// Ezra answered, but not in a shape the app could read.
+    case unreadableAnswer
+}
+
 // MARK: - Tolerant decoding
 
 /// Reads each answer with `JSONSerialization` and takes only the fields the app needs, so a new
@@ -231,6 +271,11 @@ nonisolated enum EzraAgentsDecoding {
         )
     }
 
+    /// The `prompt_text` of `/api/lessons/context`: one lesson per line, or nil when there are none.
+    static func lessonPromptText(from data: Data) -> String? {
+        nonEmptyString(jsonObject(data)?["prompt_text"])
+    }
+
     static func job(from data: Data) -> EzraAgentsJob? {
         guard let object = jsonObject(data),
               let taskId = object["task_id"] as? String,
@@ -247,7 +292,7 @@ nonisolated enum EzraAgentsDecoding {
             for (key, value) in eventData {
                 if let text = value as? String {
                     stringDetails[key] = text
-                } else if let number = value as? NSNumber, !(value is Bool) {
+                } else if let number = value as? NSNumber, !isJSONBoolean(number) {
                     stringDetails[key] = number.stringValue
                 }
             }
@@ -275,13 +320,19 @@ nonisolated enum EzraAgentsDecoding {
         (try? JSONSerialization.jsonObject(with: data)) as? [Any]
     }
 
+    /// JSON true and false arrive as NSNumber too, and `value is Bool` is also true for the
+    /// numbers 0 and 1, so the Core Foundation type is what tells a real true/false apart.
+    static func isJSONBoolean(_ number: NSNumber) -> Bool {
+        CFGetTypeID(number) == CFBooleanGetTypeID()
+    }
+
     private static func double(_ value: Any?) -> Double? {
-        guard let number = value as? NSNumber, !(value is Bool) else { return nil }
+        guard let number = value as? NSNumber, !isJSONBoolean(number) else { return nil }
         return number.doubleValue
     }
 
     private static func int(_ value: Any?) -> Int? {
-        guard let number = value as? NSNumber, !(value is Bool) else { return nil }
+        guard let number = value as? NSNumber, !isJSONBoolean(number) else { return nil }
         return number.intValue
     }
 

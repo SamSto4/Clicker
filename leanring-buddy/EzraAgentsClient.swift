@@ -14,16 +14,6 @@
 
 import Foundation
 
-/// Why an action (ask, run, approve) did not go through, in words the app can show or speak.
-nonisolated enum EzraAgentsActionFailure: Error, Equatable, Sendable {
-    /// Ezra's server is not running on this Mac (or the base URL is not on this Mac).
-    case agentsAreOff
-    /// Ezra answered with an error. The text is Ezra's own `detail` when it gave one.
-    case ezraRefused(statusCode: Int, detail: String?)
-    /// Ezra answered, but not in a shape the app could read.
-    case unreadableAnswer
-}
-
 /// Not tied to the main actor: the requests and the decoding need nothing of it.
 nonisolated final class EzraAgentsClient: Sendable {
     /// Reads are on the path of a panel refresh, so they get a short limit. `ask` includes a
@@ -31,6 +21,7 @@ nonisolated final class EzraAgentsClient: Sendable {
     static let readTimeoutSeconds: TimeInterval = 3
     static let askTimeoutSeconds: TimeInterval = 90
     static let actionTimeoutSeconds: TimeInterval = 15
+    static let lessonTimeoutSeconds: TimeInterval = 1.5
 
     private let baseURL: URL
     private let session: URLSession
@@ -61,12 +52,21 @@ nonisolated final class EzraAgentsClient: Sendable {
         return EzraAgentsDecoding.approvals(from: data)
     }
 
+    /// Ezra's lessons for this question, as prompt lines, or nil (Ezra off, or nothing relevant).
+    /// It is on the path of a spoken answer, so it gets a short limit of its own.
+    func fetchLessonPromptText(forQuestion questionText: String) async -> String? {
+        guard let request = urlRequest(for: .lessonContext(queryText: questionText, limit: 5), timeoutSeconds: Self.lessonTimeoutSeconds),
+              let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return EzraAgentsDecoding.lessonPromptText(from: data)
+    }
+
     // MARK: Actions
 
     /// Hands a request to Ezra's intake, which answers it directly, makes a task, or says it
     /// can't help. A made task is not started yet: call `runTask` with its id.
-    func ask(requestText: String) async -> Result<EzraAgentsAskReply, EzraAgentsActionFailure> {
-        await performAction(.ask(requestText: requestText), timeoutSeconds: Self.askTimeoutSeconds, decode: EzraAgentsDecoding.askReply)
+    func ask(requestText: String, screenshot: EzraAgentsScreenshot? = nil) async -> Result<EzraAgentsAskReply, EzraAgentsActionFailure> {
+        await performAction(.ask(requestText: requestText, screenshot: screenshot), timeoutSeconds: Self.askTimeoutSeconds, decode: EzraAgentsDecoding.askReply)
     }
 
     /// Starts a created task. Ezra runs it in the background; the event stream shows each step.

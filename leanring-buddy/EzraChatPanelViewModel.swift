@@ -17,6 +17,8 @@ import Foundation
 enum EzraChatPanelScreen: Equatable {
     /// The text field and the current chat.
     case activeChat
+    /// Ezra's agents: what waits for Sam, live steps, recent tasks, and a field to give them work.
+    case agents
     /// The search field and the chats grouped by project.
     case chatList
     /// An old chat opened to be read, with a button to continue it.
@@ -34,7 +36,7 @@ enum EzraChatPanelScreen: Equatable {
     var hasRowUnderTabBar: Bool {
         switch self {
         case .activeChat, .chatList, .readOnlyChat: return true
-        case .memory, .context, .usage, .settings: return false
+        case .agents, .memory, .context, .usage, .settings: return false
         }
     }
 }
@@ -217,7 +219,7 @@ final class EzraChatPanelViewModel: ObservableObject {
             return session.collection.activeChat
         case .readOnlyChat(let chatID):
             return session.collection.chat(withID: chatID)
-        case .chatList, .memory, .context, .usage, .settings:
+        case .chatList, .agents, .memory, .context, .usage, .settings:
             return nil
         }
     }
@@ -226,6 +228,7 @@ final class EzraChatPanelViewModel: ObservableObject {
     var selectedTab: EzraChatPanelTab {
         switch screen {
         case .activeChat: return .chat
+        case .agents: return .agents
         case .chatList, .readOnlyChat: return .chats
         case .memory: return .memory
         case .context: return .context
@@ -328,6 +331,7 @@ final class EzraChatPanelViewModel: ObservableObject {
     func selectTab(_ tab: EzraChatPanelTab) {
         switch tab {
         case .chat: showActiveChat()
+        case .agents: showAgents()
         case .chats: showChatList()
         case .memory: showMemory()
         case .context: showContext()
@@ -630,6 +634,15 @@ final class EzraChatPanelViewModel: ObservableObject {
     // MARK: - Usage tab
 
     /// Opens the usage tab and reads the two metrics logs on a background task.
+    /// Ezra's agents (the merge with the Python Ezra). The monitor keeps itself current, so the tab
+    /// only has to show it.
+    let agentsMonitor = EzraAgentsMonitor()
+
+    func showAgents() {
+        leaveChatScreens()
+        screen = .agents
+    }
+
     func showUsage() {
         leaveChatScreens()
         screen = .usage
