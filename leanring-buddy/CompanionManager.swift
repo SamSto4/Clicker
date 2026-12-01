@@ -3061,6 +3061,63 @@ final class CompanionManager: ObservableObject {
         }
     }
 
+    /// Ezra's Planner: Sam's words go to Ezra's parser as they were said or typed (only the command
+    /// around them is taken off, by `EzraPlanIntent`). The pill and the panel say what was saved, in
+    /// Ezra's own words for the title, with any clash; the panel's line offers undo. Nothing is
+    /// printed about the words: the console line says only what happened.
+    private func handTheWordsToEzrasPlanner(planMatch: EzraPlanIntentMatch, continueWithoutThePlanner: @escaping () -> Void) {
+        currentResponseTask?.cancel()
+        elevenLabsTTSClient.stopPlayback()
+        stopTellingUserAboutTurnFailure()
+        closeFollowUpListeningWindow(because: .newTurnStarted)
+        voiceState = .idle
+        let plannerMonitor = chatPanelViewModel.plannerMonitor
+        Task { @MainActor [weak self] in
+            let result = await plannerMonitor.add(planText: planMatch.planText)
+            guard let self else { return }
+            switch result {
+            case .success(let saved):
+                var notice = EzraPlannerWords.addedNotice(saved, today: Date())
+                if let firstClash = saved.clashes.first {
+                    notice += " · " + EzraPlannerWords.clashNotice(firstClash, aboutItemId: saved.item.id)
+                }
+                self.showActionNoticeInStatusPill(notice, displaySeconds: 6)
+                self.speakTimerAlertIfSpeechIsOn(EzraPlannerWords.spokenSentence(saved))
+                print("🗓️ Ezra's planner: added (\(saved.item.kind), \(saved.clashes.count) clash\(saved.clashes.count == 1 ? "" : "es"))")
+            case .failure(.ezraIsOff):
+                // Ezra stopped since its last status read. Nothing was saved anywhere.
+                if EzraPlannerOfflineDecision.decide(planMatch: planMatch, isEzraRunning: false) == .sayEzraIsNotRunning {
+                    self.tellSamTheEzraPlannerIsNotRunning()
+                } else {
+                    print("🗓️ Ezra's planner: not running, the turn goes on without it")
+                    continueWithoutThePlanner()
+                }
+            case .failure(.refused(let statusCode, let detail)):
+                // Ezra saved nothing and said why ("couldn't find what this is about").
+                let notice = detail.map { "ezra couldn't add that: " + $0.lowercased() } ?? "ezra couldn't add that."
+                self.showActionNoticeInStatusPill(notice, displaySeconds: 6)
+                self.speakTimerAlertIfSpeechIsOn("i couldn't add that to your planner.")
+                print("🗓️ Ezra's planner: refused (HTTP \(statusCode))")
+            case .failure(.noAnswer), .failure(.unreadableAnswer):
+                // It may have been saved: say so, and never add it a second way.
+                self.showActionNoticeInStatusPill(EzraPlannerWords.noAnswerNotice, displaySeconds: 8)
+                print("🗓️ Ezra's planner: no answer")
+            }
+        }
+    }
+
+    /// A plan with a day or a time, while Ezra is not running: saved nowhere, and said so.
+    private func tellSamTheEzraPlannerIsNotRunning() {
+        currentResponseTask?.cancel()
+        elevenLabsTTSClient.stopPlayback()
+        stopTellingUserAboutTurnFailure()
+        closeFollowUpListeningWindow(because: .newTurnStarted)
+        voiceState = .idle
+        showActionNoticeInStatusPill(EzraPlannerWords.ezraIsNotRunningSentence, displaySeconds: 8)
+        speakTimerAlertIfSpeechIsOn(EzraPlannerWords.ezraIsNotRunningSentence)
+        print("🗓️ Ezra's planner: not running, the plan was not saved")
+    }
+
     /// Stage 5 of the merge: when a task finishes, Ezra says so and a card with the result is drawn
     /// on the screen under the cursor, through the same parser and pen as every other card.
     private func announceFinishedAgentsTask(taskId: String, taskTitle: String) {
@@ -3105,7 +3162,8 @@ final class CompanionManager: ObservableObject {
         turnIdentifier: UUID = UUID(),
         quickCommandWasAlreadyTried: Bool = false,
         finalTranscriptReceivedAtUptimeSeconds: TimeInterval? = nil,
-        walkthroughStepRequest: EzraWalkthroughStepRequest? = nil
+        walkthroughStepRequest: EzraWalkthroughStepRequest? = nil,
+        plannerWasAlreadyTried: Bool = false
     ) {
         // The final transcript has just been handed to the app: this is the end of the dictation
         // finalisation that began at the key release. A turn handed over by a quick command that was
@@ -3166,6 +3224,40 @@ final class CompanionManager: ObservableObject {
                 turnIdentifier: turnIdentifier
             )
             return
+        }
+
+        // Ezra's Planner: "remind me ...", "add ... to my planner", "i have ... on tuesday at 4" go to
+        // Ezra's planner with no screenshot and no model call, before the agents route (whose work
+        // verbs include "add"). A refused secret never goes. Sam's decision of 30 Nov 2026: when Ezra
+        // is not running, a plan with a day or a time is not saved anywhere else (no Apple reminder
+        // from the model); Ezra says it isn't running. A plan without a day or time ("remind me to
+        // call mom") goes on to the model then, exactly as before.
+        if !plannerWasAlreadyTried, walkthroughStepRequest == nil,
+           isActionsEnabled, dictationController.phase == .idle,
+           !EzraSecretDetector.textLooksLikeASecret(transcript),
+           let planMatch = EzraPlanIntent.match(transcript: transcript, assistantName: persona.assistantName) {
+            let goOnWithoutThePlanner: () -> Void = { [weak self] in
+                self?.sendTranscriptToClaudeWithScreenshot(
+                    transcript: transcript,
+                    inputMode: inputMode,
+                    keyReleaseUptimeSeconds: keyReleaseUptimeSeconds,
+                    startedByFollowUpListening: startedByFollowUpListening,
+                    turnIdentifier: turnIdentifier,
+                    quickCommandWasAlreadyTried: true,
+                    finalTranscriptReceivedAtUptimeSeconds: finalTranscriptReceivedUptimeSeconds,
+                    plannerWasAlreadyTried: true
+                )
+            }
+            switch EzraPlannerOfflineDecision.decide(planMatch: planMatch, isEzraRunning: chatPanelViewModel.agentsMonitor.isEzraRunning) {
+            case .sendToPlanner:
+                handTheWordsToEzrasPlanner(planMatch: planMatch, continueWithoutThePlanner: goOnWithoutThePlanner)
+                return
+            case .sayEzraIsNotRunning:
+                tellSamTheEzraPlannerIsNotRunning()
+                return
+            case .goOnToTheModel:
+                break
+            }
         }
 
         // The merge with Ezra's agents (stage 4): "ezra, build ..." or "ezra, fix ..." is work for the

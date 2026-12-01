@@ -265,6 +265,7 @@ final class EzraChatPanelViewModel: ObservableObject {
     func panelWillOpen(now: Date = Date(), requestsKeyboardFocus: Bool = true) {
         // Picks up chat files that appeared since the last read (in the background).
         session.reloadChatsFromDiskInBackground()
+        plannerMonitor.startRefreshingWhileVisible()
         session.endActiveChatIfIdleTooLong(at: now)
         screen = .activeChat
         searchQueryText = ""
@@ -283,6 +284,7 @@ final class EzraChatPanelViewModel: ObservableObject {
     /// shortcut, quitting): the context typed in the last moment is written at once, and "clear
     /// everything?" does not survive the panel.
     func panelWillClose() {
+        plannerMonitor.stopRefreshing()
         agentContextStore?.flushPendingSaveNow()
         contextClearConfirmationIsShowing = false
     }
@@ -637,6 +639,9 @@ final class EzraChatPanelViewModel: ObservableObject {
     /// Ezra's agents (the merge with the Python Ezra). The monitor keeps itself current, so the tab
     /// only has to show it.
     let agentsMonitor = EzraAgentsMonitor()
+    /// Ezra's Planner: the line under the tabs (the next thing today, a clash, or "ezra offline")
+    /// and the undo of a plan just added. Read only while the panel is open.
+    let plannerMonitor = EzraPlannerMonitor()
 
     func showAgents() {
         leaveChatScreens()

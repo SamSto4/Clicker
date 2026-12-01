@@ -41,6 +41,9 @@ nonisolated enum EzraAgentsAddress {
 nonisolated enum EzraAgentsRequestMethod: String, Sendable {
     case get = "GET"
     case post = "POST"
+    /// The Planner's change and remove (`EzraCore/EzraPlannerAPI.swift`).
+    case patch = "PATCH"
+    case delete = "DELETE"
 }
 
 /// One request to Ezra as plain values: what the client turns into a `URLRequest`.
@@ -100,12 +103,12 @@ nonisolated struct EzraAgentsRequest: Equatable, Sendable {
 
     /// Ids come from Ezra's own answers, but they are still kept to the characters Ezra's ids use
     /// (letters, digits, `_` and `-`), so an odd value can never change which path is requested.
-    private static func pathSafe(_ identifier: String) -> String {
+    static func pathSafe(_ identifier: String) -> String {
         let allowedCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-"))
         return String(identifier.unicodeScalars.filter { allowedCharacters.contains($0) }.map(Character.init))
     }
 
-    private static func encodedJSONObject(_ object: [String: Any]) -> Data? {
+    static func encodedJSONObject(_ object: [String: Any]) -> Data? {
         try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 }

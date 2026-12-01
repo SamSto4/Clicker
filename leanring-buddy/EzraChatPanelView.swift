@@ -206,6 +206,9 @@ struct EzraChatPanelView: View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 headerRow
+                if viewModel.screen == .activeChat {
+                    EzraPlannerStripView(monitor: viewModel.plannerMonitor)
+                }
                 if let statusContent = viewModel.statusContent {
                     statusRow(for: statusContent)
                 }
